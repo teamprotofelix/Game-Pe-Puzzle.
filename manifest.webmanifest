@@ -1,0 +1,39 @@
+{
+  "id": "./",
+  "name": "Claim Match — 청구항 퍼즐",
+  "short_name": "Claim Match",
+  "description": "오프라인으로 즐기는 특허심사 테마 매치3 퍼즐 RPG. 독립 교육·오락 게임.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07142f",
+  "theme_color": "#07142f",
+  "orientation": "any",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.webp",
+      "sizes": "192x192",
+      "type": "image/webp",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

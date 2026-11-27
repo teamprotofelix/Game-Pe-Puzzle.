@@ -1,0 +1,12 @@
+{
+  "webpCount": 100,
+  "webpBytes": 3698860,
+  "characters": 3,
+  "bosses": 4,
+  "tiles": 6,
+  "powerups": 7,
+  "obstacles": 8,
+  "effectFrames": 24,
+  "uiIcons": 34,
+  "spritesheetFrames": 224
+}
