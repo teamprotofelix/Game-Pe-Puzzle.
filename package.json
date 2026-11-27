@@ -1,6 +1,6 @@
 {
   "name": "claim-match-puzzle-saga",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Local file-compatible classic JavaScript offline-first HTML5 match-3 RPG",

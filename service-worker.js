@@ -1,7 +1,7 @@
-// Claim Match v2.0: versioned, self-contained GitHub Pages/subpath offline cache.
-const CACHE='claim-match-v2.0.0';
+// Claim Match v3.0: versioned, self-contained GitHub Pages/subpath offline cache.
+const CACHE='claim-match-v3.0.0';
 const BASE=new URL('./',self.registration.scope);
-const CORE=['./','./index.html','./manifest.webmanifest','./css/main.css','./css/game.css','./css/responsive.css','./css/v2.css','./js/app.bundle.js','./assets/asset-manifest.json'];
+const CORE=['./','./index.html','./manifest.webmanifest','./css/main.css','./css/game.css','./css/responsive.css','./css/v2.css','./js/app.bundle.js?v=3.0.0','./assets/asset-manifest.json'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(CORE.map(f=>new URL(f,BASE).href));

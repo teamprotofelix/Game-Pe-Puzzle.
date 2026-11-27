@@ -1,4 +1,4 @@
-/* Claim Match v2 offline classic bundle: compiled from project source modules. */
+/* Claim Match v3 offline classic bundle: compiled from project source modules. */
 (function(){
 "use strict";
 
@@ -217,7 +217,7 @@ class AudioManager{
 
 const now=()=>performance.now();
 class Renderer {
- constructor(canvas,assets){this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});this.assets=assets;this.grid=[];this.phase=null;this.selected=null;this.hint=null;this.particles=[];this.active=false;this.screenShake=0;this.reduced=false;this.hovered=null;this.animationStart=now();this.last=now();this.frame=this.frame.bind(this);this.fighters=null;this.actorActions={hero:{action:"idle",until:0},boss:{action:"idle",until:0}}}
+ constructor(canvas,assets){this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});this.assets=assets;this.grid=[];this.phase=null;this.selected=null;this.hint=null;this.particles=[];this.active=false;this.screenShake=0;this.reduced=false;this.hovered=null;this.drag=null;this.animationStart=now();this.last=now();this.frame=this.frame.bind(this);this.fighters=null;this.actorActions={hero:{action:"idle",until:0},boss:{action:"idle",until:0}}}
  bindFighters(heroCanvas,bossCanvas,getNames){this.fighters={heroCanvas,bossCanvas,getNames}}
  action(actor,action,duration=600){this.actorActions[actor]={action,until:now()+duration}}
  drawFighters(t){if(!this.fighters)return;const {heroCanvas,bossCanvas,getNames}=this.fighters;const names=getNames();for(const [side,canvas,name] of [['hero',heroCanvas,names.hero],['boss',bossCanvas,names.boss]]){if(!canvas||!name)continue;const img=this.assets.get(`sheet:${name}`);if(!img)continue;const ctx=canvas.getContext('2d');if(canvas.width!==256)canvas.width=256;if(canvas.height!==256)canvas.height=256;ctx.clearRect(0,0,256,256);const st=this.actorActions[side];const action=t>=st.until?'idle':st.action;const actions=['idle','cheer','attack','power','ultimate','hurt','win','lose'];const row=actions.indexOf(action);const col=Math.floor(t/(action==='idle'?225:120))%4;ctx.drawImage(img,col*256,row*256,256,256,0,0,256,256)}}
@@ -227,41 +227,61 @@ class Renderer {
  stop(){this.active=false}
  setPhase(type,duration=220,extra={}){this.phase={type,start:now(),duration,...extra}}
  finishPhase(){this.phase=null}
+ setDrag(drag){this.drag=drag}
+ clearDrag(){const drag=this.drag;this.drag=null;return drag}
+ cellMetrics(){const rect=this.canvas.getBoundingClientRect();const sx=rect.width/(this.canvas.offsetWidth||rect.width||1),sy=rect.height/(this.canvas.offsetHeight||rect.height||1);const width=this.canvas.clientWidth*sx,height=this.canvas.clientHeight*sy;return {left:rect.left+this.canvas.clientLeft*sx,top:rect.top+this.canvas.clientTop*sy,width,height,cellW:width/(this.grid[0]?.length||1),cellH:height/(this.grid.length||1)}}
  burst(cells,color='#89f8fe'){if(this.reduced)return;for(const [r,c] of cells){for(let j=0;j<4;j++){const angle=(Math.PI*2*j)/4+Math.random()*1.2;this.particles.push({x:c+0.5,y:r+0.5,vx:Math.cos(angle)*(2+Math.random()*2),vy:Math.sin(angle)*(2+Math.random()*2),birth:now(),life:360+Math.random()*280,color,size:1+Math.random()*3})}}if(this.particles.length>280)this.particles.splice(0,this.particles.length-280)}
  frame(t){if(!this.active)return;const dt=Math.min(60,t-this.last);this.last=t;this.draw(t,dt);this.drawFighters(t);requestAnimationFrame(this.frame)}
  draw(t){const g=this.grid;if(!g.length)return;const ctx=this.ctx,C=this.canvas.width/g[0].length,R=this.canvas.height/g.length;ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
   const grad=ctx.createLinearGradient(0,0,0,this.canvas.height);grad.addColorStop(0,'#06213e');grad.addColorStop(1,'#121b41');ctx.fillStyle=grad;ctx.fillRect(0,0,this.canvas.width,this.canvas.height);
   const phase=this.phase;const p=phase?Math.max(0,Math.min(1,(t-phase.start)/phase.duration)):1;
   ctx.save();if(this.screenShake>0&&!this.reduced){ctx.translate((Math.random()-.5)*this.screenShake,(Math.random()-.5)*this.screenShake);this.screenShake=Math.max(0,this.screenShake-.5)}
+  // Paint every cell first, then stationary tiles, then moving tiles above the board.
+  const same=(q,r,c)=>q?.r===r&&q?.c===c;
+  const ease=p=>1-Math.pow(1-p,3);
+  const motion=this.drag || (phase?.type==='exchange'?{...phase,progress:phase.from+(phase.to-phase.from)*ease(p)}:null);
+  const moving=motion?.a&&motion?.b&&motion.progress>0;
+  const pair=Boolean(motion?.pair);
   for(let r=0;r<g.length;r++)for(let c=0;c<g[r].length;c++){
-   let x=c*C,y=r*R,z=g[r][c],pulse=(Math.sin(t/390+r*.8+c*.6)+1)/2;
-   ctx.fillStyle=(r+c)%2?'#102a4d':'#143355';ctx.fillRect(x+1,y+1,C-2,R-2);
-   if(!z)continue;
-   if(phase?.type==='explode'&&phase.cells?.some(q=>q[0]===r&&q[1]===c)){
-    if(p>.62)continue;
-   }
-   let drawY=y,drawX=x;
-   if(phase?.type==='fall'&&Number.isFinite(z.fromR)){drawY=(z.fromR+(r-z.fromR)*(1-Math.pow(1-p,3)))*R;if(p>.83)drawY+=Math.sin((p-.83)/.17*Math.PI)*4;}
-   if(phase?.type==='swap'&&phase.a&&phase.b){if(r===phase.a.r&&c===phase.a.c){drawX=x+(phase.b.c-c)*C*p;drawY=y+(phase.b.r-r)*R*p;}if(r===phase.b.r&&c===phase.b.c){drawX=x+(phase.a.c-c)*C*p;drawY=y+(phase.a.r-r)*R*p}}
-   let scale=.92+Math.sin(t/540+z.id)*.008;
-   if(this.selected?.r===r&&this.selected?.c===c)scale=.99;
-   if(this.hint?.some(q=>q.r===r&&q.c===c))scale=.96+Math.sin(t/190)*.06;
-   if(phase?.type==='explode'&&phase.cells?.some(q=>q[0]===r&&q[1]===c)){scale*=1+Math.sin(p*Math.PI)*.25;ctx.globalAlpha=Math.min(1,(.7-p)/.3)}
-   const w=C*scale,h=R*scale,xx=drawX+(C-w)/2,yy=drawY+(R-h)/2;
-   const isPicked=(this.selected?.r===r&&this.selected?.c===c);const isHovered=(this.hovered?.r===r&&this.hovered?.c===c);const isHint=this.hint?.some(q=>q.r===r&&q.c===c);const variant=(isPicked||isHovered||isHint)?'selected':z.special?'charged':z.overlay?.kind==='ice'?'frozen':null;const image=(variant&&this.assets.get(`${variant}:${z.type}`))||this.assets.get(`tile:${z.type}`);
-   if(image){ctx.shadowColor=TYPES.indexOf(z.type)%2?'#70bdff':'#78eeed';ctx.shadowBlur=2+4*pulse;ctx.drawImage(image,xx,yy,w,h);ctx.shadowBlur=0}else{ctx.fillStyle='#55a3d8';ctx.fillRect(xx,yy,w,h)}
-   ctx.globalAlpha=1;
-   if(z.special){const kind=z.special.startsWith('laser')?'laser':z.special;const spec=this.assets.get(`power:${kind}`);if(spec){ctx.globalAlpha=.92;ctx.drawImage(spec,x+C*.14,y+R*.14,C*.72,R*.72);ctx.globalAlpha=1}ctx.strokeStyle='#ffe9a4';ctx.lineWidth=4;ctx.strokeRect(x+7,y+7,C-14,R-14)}
-   if(z.overlay){const overlay=this.assets.get(`overlay:${z.overlay.kind}`);if(overlay){ctx.globalAlpha=z.overlay.kind==='fog'?.63:.89;ctx.drawImage(overlay,x+3,y+3,C-6,R-6);ctx.globalAlpha=1}}
-   if((this.selected?.r===r&&this.selected?.c===c)||this.hint?.some(q=>q.r===r&&q.c===c)){ctx.strokeStyle=this.selected?.r===r&&this.selected?.c===c?'#ffed9e':'#8efaff';ctx.lineWidth=4;ctx.strokeRect(x+3,y+3,C-6,R-6)}
+   ctx.fillStyle=(r+c)%2?'#102a4d':'#143355';ctx.fillRect(c*C+1,r*R+1,C-2,R-2);
   }
+  if(motion?.b&&g[motion.b.r]?.[motion.b.c]){
+   ctx.fillStyle=pair?'#7ce8ff30':'#ff688c35';ctx.fillRect(motion.b.c*C+2,motion.b.r*R+2,C-4,R-4);
+   ctx.strokeStyle=pair?'#8efaff':'#ff8099';ctx.lineWidth=3;ctx.strokeRect(motion.b.c*C+3,motion.b.r*R+3,C-6,R-6);
+  }
+  const drawTile=(r,c)=>{
+   const z=g[r][c];if(!z)return;
+   let x=c*C,y=r*R,pulse=(Math.sin(t/390+r*.8+c*.6)+1)/2;
+   const exploding=phase?.type==='explode'&&phase.cells?.some(q=>q[0]===r&&q[1]===c);
+   if(exploding&&p>.62)return;
+   let drawY=y,drawX=x;
+   if(phase?.type==='fall'&&Number.isFinite(z.fromR)){drawY=(z.fromR+(r-z.fromR)*ease(p))*R;if(p>.83)drawY+=Math.sin((p-.83)/.17*Math.PI)*4;}
+   const held=same(motion?.a,r,c),partner=pair&&same(motion?.b,r,c);
+   if(moving&&(held||partner)){const dir=held?1:-1;drawX+=dir*(motion.b.c-motion.a.c)*C*motion.progress;drawY+=dir*(motion.b.r-motion.a.r)*R*motion.progress;}
+   const isPicked=same(this.selected,r,c)||held,isHovered=same(this.hovered,r,c),isHint=this.hint?.some(q=>same(q,r,c));
+   let scale=.92+Math.sin(t/540+z.id)*.008;
+   if(isPicked)scale=held&&moving?1.03:.99;
+   if(isHint&&!held)scale=.96+Math.sin(t/190)*.06;
+   if(exploding){scale*=1+Math.sin(p*Math.PI)*.25;ctx.globalAlpha=Math.max(0,Math.min(1,(.7-p)/.3))}
+   const w=C*scale,h=R*scale,xx=drawX+(C-w)/2,yy=drawY+(R-h)/2;
+   const variant=(isPicked||isHovered||isHint)?'selected':z.special?'charged':z.overlay?.kind==='ice'?'frozen':null;
+   const image=(variant&&this.assets.get(`${variant}:${z.type}`))||this.assets.get(`tile:${z.type}`);
+   if(image){ctx.shadowColor=held?'#fff2a2':TYPES.indexOf(z.type)%2?'#70bdff':'#78eeed';ctx.shadowBlur=held?15:2+4*pulse;ctx.drawImage(image,xx,yy,w,h);ctx.shadowBlur=0}else{ctx.fillStyle='#55a3d8';ctx.fillRect(xx,yy,w,h)}
+   ctx.globalAlpha=1;
+   // Special emblems, obstacle overlays and selection follow the moving sprite.
+   if(z.special){const kind=z.special.startsWith('laser')?'laser':z.special;const spec=this.assets.get(`power:${kind}`);if(spec){ctx.globalAlpha=.92;ctx.drawImage(spec,drawX+C*.14,drawY+R*.14,C*.72,R*.72);ctx.globalAlpha=1}ctx.strokeStyle='#ffe9a4';ctx.lineWidth=4;ctx.strokeRect(drawX+7,drawY+7,C-14,R-14)}
+   if(z.overlay){const overlay=this.assets.get(`overlay:${z.overlay.kind}`);if(overlay){ctx.globalAlpha=z.overlay.kind==='fog'?.63:.89;ctx.drawImage(overlay,drawX+3,drawY+3,C-6,R-6);ctx.globalAlpha=1}}
+   if(isPicked||isHint){ctx.strokeStyle=isPicked?'#ffed9e':'#8efaff';ctx.lineWidth=4;ctx.strokeRect(drawX+3,drawY+3,C-6,R-6)}
+  };
+  for(let r=0;r<g.length;r++)for(let c=0;c<g[r].length;c++)if(!moving||(!same(motion.a,r,c)&&!(pair&&same(motion.b,r,c))))drawTile(r,c);
+  if(moving){if(pair&&g[motion.b.r]?.[motion.b.c])drawTile(motion.b.r,motion.b.c);drawTile(motion.a.r,motion.a.c)}
   if(phase?.type==='explode'&&phase.cells){let radius=20+p*55;const fx=this.assets.get(`impact:${Math.min(15,Math.floor(p*16))}`)||this.assets.get(`effect:${Math.min(23,Math.floor(p*8))}`);for(const [i,[r,c]] of phase.cells.entries()){if(p>.85)break;ctx.beginPath();ctx.arc((c+.5)*C,(r+.5)*R,radius*p,0,Math.PI*2);ctx.strokeStyle=`rgba(255,245,191,${(1-p)*.6})`;ctx.lineWidth=8*(1-p)+1;ctx.stroke();if(fx&&i<18){ctx.globalAlpha=Math.max(.15,1-p);ctx.drawImage(fx,(c-.35)*C,(r-.35)*R,C*1.7,R*1.7);ctx.globalAlpha=1}}}
-  if(this.hovered&&(!this.selected||this.selected.r!==this.hovered.r||this.selected.c!==this.hovered.c)){const {r,c}=this.hovered;ctx.strokeStyle='rgba(159,251,255,.75)';ctx.lineWidth=2;ctx.strokeRect(c*C+3,r*R+3,C-6,R-6)}
-  if(phase?.type==='invalid'&&phase.a){ctx.fillStyle='#fa6b8b25';ctx.fillRect(phase.a.c*C,phase.a.r*R,C,R)}
+  if(!motion&&this.hovered&&(!this.selected||this.selected.r!==this.hovered.r||this.selected.c!==this.hovered.c)){const {r,c}=this.hovered;ctx.strokeStyle='rgba(159,251,255,.75)';ctx.lineWidth=2;ctx.strokeRect(c*C+3,r*R+3,C-6,R-6)}
+  if(phase?.type==='exchange'&&phase.rejected){ctx.strokeStyle='#ff8099';ctx.lineWidth=4;for(const q of [phase.a,phase.b])if(g[q.r]?.[q.c])ctx.strokeRect(q.c*C+3,q.r*R+3,C-6,R-6)}
   this.particles=this.particles.filter(a=>t-a.birth<a.life);for(const a of this.particles){const f=(t-a.birth)/a.life;ctx.globalAlpha=1-f;ctx.fillStyle=a.color;ctx.beginPath();ctx.arc((a.x+a.vx*f)*C,(a.y+a.vy*f)*R,Math.max(.01,a.size*(1-f)),0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
   ctx.restore()
  }
- locate(clientX,clientY){const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height||!this.grid.length)return null;const c=Math.floor((clientX-rect.left)/rect.width*this.grid[0].length),r=Math.floor((clientY-rect.top)/rect.height*this.grid.length);return r>=0&&r<this.grid.length&&c>=0&&c<this.grid[0].length?{r,c}:null}
+ locate(clientX,clientY){const rect=this.cellMetrics();if(!rect.width||!rect.height||!this.grid.length)return null;const c=Math.floor((clientX-rect.left)/rect.cellW),r=Math.floor((clientY-rect.top)/rect.cellH);return r>=0&&r<this.grid.length&&c>=0&&c<this.grid[0].length?{r,c}:null}
 }
 
 
@@ -269,24 +289,34 @@ class Renderer {
 
 
 class GameEngine{
- constructor(renderer,audio,save,ui){this.renderer=renderer;this.audio=audio;this.save=save;this.ui=ui;this.board=null;this.mode='story';this.level=null;this.score=0;this.moves=0;this.collected=0;this.bossHp=0;this.maxBossHp=0;this.energy=0;this.locked=false;this.paused=false;this.finished=false;this.active=false;this.lastInput=performance.now();this.itemMode=null;this.timer=0;this.clockId=null;this.warnAttack=false;this.defense=0;this.bossPhase=1}
- start(level,mode='story',seconds=0){this.stop();this.level=level;this.mode=mode;this.board=new Board(level);this.score=0;this.moves=level.moves;this.collected=0;this.bossHp=level.bossHp||0;this.maxBossHp=this.bossHp;this.energy=0;this.finished=false;this.paused=false;this.locked=false;this.active=true;this.timer=seconds;this.initialTime=seconds;this.defense=0;this.warnAttack=false;this.bossPhase=1;this.itemMode=null;this.lastInput=performance.now();this.renderer.setGrid(this.board.snapshot());this.renderer.selected=null;this.renderer.hint=null;this.renderer.start();this.ui.stage(level,mode,seconds);this.ui.update(this);if(seconds>0){this.clockId=setInterval(()=>{if(!this.paused&&!this.finished){this.timer=Math.max(0,this.timer-1);this.ui.update(this);if(this.timer<=0)this.finish(true)}},1000)}this.audio.startMusic()}
- stop(){if(this.clockId){clearInterval(this.clockId);this.clockId=null}this.audio.stopMusic();this.active=false;this.renderer.selected=null;this.renderer.hint=null}
+ constructor(renderer,audio,save,ui){this.renderer=renderer;this.audio=audio;this.save=save;this.ui=ui;this.board=null;this.mode='story';this.level=null;this.score=0;this.moves=0;this.collected=0;this.bossHp=0;this.maxBossHp=0;this.energy=0;this.locked=false;this.paused=false;this.finished=false;this.active=false;this.lastInput=performance.now();this.itemMode=null;this.timer=0;this.clockId=null;this.warnAttack=false;this.defense=0;this.bossPhase=1;this.session=0}
+ start(level,mode='story',seconds=0){this.stop();this.level=level;this.mode=mode;this.board=new Board(level);this.score=0;this.moves=level.moves;this.collected=0;this.bossHp=level.bossHp||0;this.maxBossHp=this.bossHp;this.energy=0;this.finished=false;this.paused=false;this.locked=false;this.active=true;this.timer=seconds;this.initialTime=seconds;this.defense=0;this.warnAttack=false;this.bossPhase=1;this.itemMode=null;this.lastInput=performance.now();this.renderer.setGrid(this.board.snapshot());this.renderer.selected=null;this.renderer.hint=null;this.renderer.start();this.ui.stage(level,mode,seconds);this.ui.update(this);if(seconds>0){this.clockId=setInterval(()=>{if(!this.paused&&!this.finished){this.timer=Math.max(0,this.timer-1);this.ui.update(this);if(this.timer<=0&&!this.locked)this.finish(true)}},1000)}this.audio.startMusic()}
+ stop(){this.session++;this.renderer.clearDrag();this.renderer.finishPhase();if(this.clockId){clearInterval(this.clockId);this.clockId=null}this.audio.stopMusic();this.active=false;this.renderer.selected=null;this.renderer.hint=null}
  canPlay(){return this.active&&!this.paused&&!this.finished&&!this.locked}
- async swap(a,b){if(!this.canPlay())return;this.audio.init();this.lastInput=performance.now();this.renderer.hint=null;this.renderer.selected=null;
-  if(!this.board.valid(a,b)){this.audio.effect('invalid');this.renderer.setPhase('invalid',180,{a});this.ui.toast('잠긴 블록입니다');return false}
-  this.locked=true;const result=this.board.move(a,b);
-  if(!result.valid){this.audio.effect('invalid');this.renderer.setPhase('invalid',180,{a,b});await this.wait(170);this.renderer.finishPhase();this.locked=false;return false}
-  this.audio.effect('swap');this.renderer.setPhase('swap',150,{a,b});await this.wait(this.save.data.settings.reduced?40:150);this.renderer.finishPhase();this.renderer.setGrid(result.swapBoard);await this.consume(result);
+ // One visual transaction: keep the old snapshot visible until the exchange arrives.
+ async animateExchange(a,b,from,to,pair,rejected=false){
+  const duration=this.save.data.settings.reduced?Math.max(55,Math.round(95*Math.abs(to-from))):Math.max(80,Math.round(190*Math.abs(to-from)));
+  this.renderer.setPhase('exchange',duration,{a,b,from,to,pair,rejected});await this.wait(duration);
+ }
+ async returnDrag(drag){if(!drag||!drag.progress||!this.canPlay())return;this.locked=true;const session=this.session;await this.animateExchange(drag.a,drag.b,drag.progress,0,drag.pair);if(session!==this.session)return;this.renderer.finishPhase();this.locked=false;this.checkFinish()}
+ async swap(a,b,preview=null){if(!this.canPlay())return;this.audio.init();this.lastInput=performance.now();this.renderer.hint=null;this.renderer.selected=null;this.renderer.hovered=null;this.renderer.clearDrag();
+  this.locked=true;const session=this.session;
+  const pair=this.board.valid(a,b);const from=preview?.progress||0;
+  if(!pair){this.audio.effect('invalid');this.ui.toast(this.board.inside(b.r,b.c)?'잠긴 블록입니다':'보드 밖으로 이동할 수 없습니다');const peak=Math.max(from,.18);if(from<peak){await this.animateExchange(a,b,from,peak,false,true);if(session!==this.session)return false}await this.animateExchange(a,b,peak,0,false,true);if(session!==this.session)return false;this.renderer.finishPhase();this.locked=false;this.checkFinish();return false}
+  this.audio.effect('swap');if(from<1){await this.animateExchange(a,b,from,1,true);if(session!==this.session)return false}
+  // Validate only after the two tiles visually arrive. An invalid move keeps the logical board intact.
+  const result=this.board.move(a,b);
+  if(!result.valid){this.audio.effect('invalid');this.ui.toast('매치 없음 · 원위치');const hold=this.save.data.settings.reduced?35:65;this.renderer.setPhase('exchange',hold,{a,b,from:1,to:1,pair:true,rejected:true});await this.wait(hold);if(session!==this.session)return false;await this.animateExchange(a,b,1,0,true,true);if(session!==this.session)return false;this.renderer.finishPhase();this.locked=false;this.checkFinish();return false}
+  this.renderer.finishPhase();this.renderer.setGrid(result.swapBoard);await this.consume(result);if(session!==this.session)return false;
   if(this.mode!=='endless'&&this.mode!=='time')this.moves=Math.max(0,this.moves-1);
   this.save.data.stats.moves++;this.save.save();
-  if(this.level.boss&&this.level.world===4&&this.bossPhase===1&&this.bossHp>0&&this.bossHp<=this.maxBossHp*.5){this.bossPhase=2;this.renderer.action('boss','power',700);this.audio.effect('boss');this.ui.toast('키메라 2페이즈! 심사 오류 융합!');await this.wait(500)}
+  if(this.level.boss&&this.level.world===4&&this.bossPhase===1&&this.bossHp>0&&this.bossHp<=this.maxBossHp*.5){this.bossPhase=2;this.renderer.action('boss','power',700);this.audio.effect('boss');this.ui.toast('키메라 2페이즈! 심사 오류 융합!');await this.wait(500);if(session!==this.session)return false}
   if(this.level.boss&&this.mode==='story'&&this.bossHp>0&&(this.level.moves-this.moves)%3===0)await this.bossAttack();
   else if(this.level.boss&&this.mode==='story'&&this.bossHp>0&&(this.level.moves-this.moves)%3===2)this.ui.toast('⚠ 다음 턴 보스 공격 예고!');
-  this.locked=false;this.ui.update(this);this.checkFinish();return true
+  if(session!==this.session)return false;this.locked=false;this.ui.update(this);this.checkFinish();return true
  }
  async consume(result){if(!result?.valid&&result?.valid!==undefined)return;
-  let explosion=0;for(const ev of result.events||[]){if(ev.type==='explode'){
+  const session=this.session;let explosion=0;for(const ev of result.events||[]){if(ev.type==='explode'){
     const names=['MATCH!','GREAT!','AMAZING!','EXCELLENT!','PATENT COMBO!'];this.ui.toast(names[Math.min(names.length-1,ev.cascade-1)]);
     this.audio.effect(ev.cascade>1?'match':'match',ev.cascade);
     this.renderer.setGrid(ev.board);this.renderer.burst(ev.cells,'#ffe4ad');this.renderer.screenShake=this.save.data.settings.reduced?0:Math.min(7,ev.cascade+2);this.renderer.setPhase('explode',this.save.data.settings.reduced?70:230,{cells:ev.cells});
@@ -294,9 +324,9 @@ class GameEngine{
     this.ui.hit('hero');
     let damage=ev.cells.length*9+ev.cascade*16+(result.specialActivations||0)*7;
     if(this.maxBossHp){this.bossHp=Math.max(0,this.bossHp-damage);this.ui.damage(damage)}
-    await this.wait(this.save.data.settings.reduced?55:215);this.renderer.finishPhase();explosion++;
+    await this.wait(this.save.data.settings.reduced?55:215);if(session!==this.session)return;this.renderer.finishPhase();explosion++;
    }else if(ev.type==='fall'){
-    this.renderer.setGrid(ev.board);this.renderer.setPhase('fall',this.save.data.settings.reduced?70:220);await this.wait(this.save.data.settings.reduced?75:220);this.renderer.finishPhase();
+    this.renderer.setGrid(ev.board);this.renderer.setPhase('fall',this.save.data.settings.reduced?70:220);await this.wait(this.save.data.settings.reduced?75:220);if(session!==this.session)return;this.renderer.finishPhase();
    }}
   this.renderer.setGrid(result.after||this.board.snapshot());this.score+=result.score||0;this.collected+=(result.counts?.[this.level.goalType]||0);
   this.energy=Math.min(100,this.energy+(result.cleared||0)*4+(result.cascades||0)*6+(result.specialsCreated||0)*12);
@@ -339,7 +369,25 @@ class GameEngine{
 }
 
 
+/* js/engine/DragGesture.js */
+
+// Convert CSS-pixel motion into one adjacent-cell exchange; no diagonal jumps.
+function dragGesture(pointer,clientX,clientY,metrics,board){
+ const dx=(clientX-pointer.x)/Math.max(1,metrics.cellW),dy=(clientY-pointer.y)/Math.max(1,metrics.cellH);
+ const ax=Math.abs(dx),ay=Math.abs(dy),distance=Math.max(ax,ay);
+ // A small dead zone filters taps; once chosen, keep the axis for this gesture.
+ if(!pointer.axis&&distance>=.055&&Math.max(ax,ay)>=Math.min(ax,ay)*1.15)pointer.axis=ax>=ay?'x':'y';
+ if(!pointer.axis)return {motion:null,distance,commit:false};
+ const delta=pointer.axis==='x'?dx:dy,amount=Math.abs(delta),sign=Math.sign(delta)||1;
+ const a=pointer.at,b={r:a.r+(pointer.axis==='y'?sign:0),c:a.c+(pointer.axis==='x'?sign:0)};
+ const pair=board.valid(a,b);
+ const progress=pair?Math.min(1,amount):Math.min(.20,amount*.32);
+ return {motion:{a,b,progress,pair},distance,commit:amount>=.27};
+}
+
+
 /* js/main.js */
+
 
 
 
@@ -367,21 +415,21 @@ const engine=new GameEngine(renderer,audio,save,ui);let worldSelected=1, pointer
 const tileLabels={sensor:'센서',control:'제어',drive:'구동',comm:'통신',material:'소재',energy:'에너지'};
 const powerLabels={laser:'레이저',bomb:'폭탄',chain:'체인',scanner:'스캐너',prism:'프리즘',hammer:'해머',markush:'마쿠시'};
 function el(tag,attrs={},children=[]){const x=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(k==='text')x.textContent=v;else if(k==='html')x.innerHTML=v;else x.setAttribute(k,v)}for(const child of children)x.append(child);return x}
-function showScreen(name){renderer.hovered=null;$$('.screen').forEach(s=>s.classList.toggle('active',s.id===`screen-${name}`));$('#app').dataset.currentScreen=name;window.scrollTo({top:0,behavior:'instant'});if(name!=='game'){renderer.stop();audio.stopMusic()}}
+function showScreen(name){if(pointer)cancelPointer();renderer.hovered=null;$$('.screen').forEach(s=>s.classList.toggle('active',s.id===`screen-${name}`));$('#app').dataset.currentScreen=name;window.scrollTo({top:0,behavior:'instant'});if(name!=='game'){renderer.stop();audio.stopMusic()}}
 function syncHeader(){ui.update(engine.board?engine:{mode:'story',level:levels[0],moves:0,score:0,collected:0,bossHp:0,maxBossHp:0,energy:0,itemMode:null})}
 function buildWorlds(){const root=$('#world-cards');root.replaceChildren();for(let w=1;w<=4;w++){const first=(w-1)*10+1,available=save.data.unlocked>=first;let earned=0;for(let i=first;i<=first+9;i++)earned+=save.data.stars[i]||0;
  const b=el('button',{class:`world-card ${available?'':'locked'} ${worldSelected===w?'selected':''}`,style:`background-image:url('./assets/backgrounds/world${w}.webp')`, 'aria-label':`${WORLD_NAMES[w-1]} ${available?'선택':'잠금'}`});b.innerHTML=`<div class="world-copy"><small>WORLD ${String(w).padStart(2,'0')} ${available?'✦':'◇ LOCKED'}</small><strong>${WORLD_NAMES[w-1]}</strong><span>${WORLD_SUBS[w-1]} · ★ ${earned}/30</span></div>`;
  b.addEventListener('click',()=>{if(!available){alert('이전 월드를 먼저 완료하면 해금됩니다.');return}worldSelected=w;buildWorlds();buildLevels()});root.append(b)}buildLevels()}
 function buildLevels(){const root=$('#level-list'),chosen=levels.filter(l=>l.world===worldSelected);root.innerHTML=`<h3>✦ ${WORLD_NAMES[worldSelected-1]} <small style="font-size:12px;color:#9ad2eb">스테이지를 선택하세요</small></h3>`;const grid=el('div',{class:'stage-grid'});for(const l of chosen){const unlocked=l.id<=save.data.unlocked,star=save.data.stars[l.id]||0;const b=el('button',{class:`stage-btn ${l.boss?'boss':''} ${unlocked?'':'locked'} ${star?'done':''}`,text:l.boss?'⚔':String(l.part).padStart(2,'0'),title:l.title});b.append(el('small',{text:unlocked?(star?'★'.repeat(star):l.boss?'BOSS':'도전'):'🔒'}));b.disabled=!unlocked;b.onclick=()=>startGame(l.id);grid.append(b)}root.append(grid)}
-function buildTools(){const root=$('#power-tools');root.replaceChildren();for(const kind of POWERUPS){const b=el('button',{class:'power-tool','data-power':kind,title:powerLabels[kind], 'aria-label':`${powerLabels[kind]} 사용`});b.append(el('img',{src:`./assets/specials/${kind}.webp`,alt:powerLabels[kind]}),el('small',{text:String(save.data.inventory[kind]||0)}));b.onclick=async()=>{if(!engine.canPlay())return;audio.init();if(kind==='scanner'){await engine.useItem(kind,0,0);return}engine.itemMode=engine.itemMode===kind?null:kind;syncItemMode()};root.append(b)}}
+function buildTools(){const root=$('#power-tools');root.replaceChildren();for(const kind of POWERUPS){const b=el('button',{class:'power-tool','data-power':kind,title:powerLabels[kind], 'aria-label':`${powerLabels[kind]} 사용`});b.append(el('img',{src:`./assets/specials/${kind}.webp`,alt:powerLabels[kind]}),el('small',{text:String(save.data.inventory[kind]||0)}));b.onclick=async()=>{if(pointer||!engine.canPlay())return;audio.init();if(kind==='scanner'){await engine.useItem(kind,0,0);return}engine.itemMode=engine.itemMode===kind?null:kind;syncItemMode()};root.append(b)}}
 function syncItemMode(){$$('#power-tools .power-tool').forEach(b=>b.classList.toggle('selected',b.dataset.power===engine.itemMode));$('.board-shell').classList.toggle('item-mode',Boolean(engine.itemMode));if(engine.itemMode)ui.toast(`${powerLabels[engine.itemMode]} · 대상 블록 선택`)}
-function startGame(id=1,mode='story',seconds=0){audio.init();closeModal();if(mode==='story'&&id>save.data.unlocked)id=save.data.unlocked;const level=levels[Math.max(0,Math.min(39,id-1))];engine.start(level,mode,seconds);renderer.action('hero','idle',0);renderer.action('boss','idle',0);syncItemMode();if(mode==='story')save.data.lastLevel=level.id;save.save()}
+function startGame(id=1,mode='story',seconds=0){if(pointer)cancelPointer();audio.init();closeModal();if(mode==='story'&&id>save.data.unlocked)id=save.data.unlocked;const level=levels[Math.max(0,Math.min(39,id-1))];engine.start(level,mode,seconds);renderer.action('hero','idle',0);renderer.action('boss','idle',0);syncItemMode();if(mode==='story')save.data.lastLevel=level.id;save.save()}
 function modal(html){$('#modal-content').innerHTML=html;$('#modal-layer').hidden=false;lastModal=html}
 function closeModal(){$('#modal-layer').hidden=true;$('#modal-content').innerHTML=''}
 function showResult({won,stars,score,moves,level,mode}){const output=mode==='story'?`<div class="star-score">${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</div>`:`<div class="star-score">✦</div>`;
  modal(`<div class="kicker">${won?'STAGE CLEAR':'TRY AGAIN'}</div><h2>${won?mode==='time'?'타임어택 종료!':'스테이지 클리어!':'도전 실패'}</h2>${output}<p><strong>${score.toLocaleString()}점</strong> · ${mode==='time'?'시간 종료':`남은 이동 ${moves}회`}</p>${mode==='challenge'?`<p>구성대비 판단 보너스 +${(arguments[0]?.quizBonus||0).toLocaleString()}점</p>`:''}<p>${won?'반짝이는 기술구성을 정교하게 연결했습니다.':'이동 횟수를 모두 사용했습니다. 다시 도전하세요.'}</p><div class="modal-actions"><button id="result-retry" class="secondary-button">↻ 다시 도전</button>${won&&mode==='story'&&level.id<40?'<button id="result-next" class="primary-button">다음 스테이지 ▶</button>':''}<button id="result-map" class="secondary-button">월드 맵</button></div><div class="modal-actions"><button class="glass-button" id="result-quiz">◈ 심사 개념 연습</button></div>`);
  $('#result-retry').onclick=()=>startGame(level.id,mode,engine.initialTime);$('#result-next')?.addEventListener('click',()=>startGame(level.id+1));$('#result-map').onclick=()=>{closeModal();engine.stop();worldSelected=level.world;buildWorlds();showScreen('map')};$('#result-quiz').onclick=()=>quizModal()}
-function pauseModal(){if(!engine.active||engine.finished)return;engine.pause();modal(`<div class="kicker">PAUSED</div><h2>일시정지</h2><p>퍼즐은 잠시 멈췄습니다.</p><div class="modal-actions"><button class="primary-button" id="resume">▶ 계속 플레이</button><button class="secondary-button" id="pause-restart">↻ 다시 시작</button><button class="secondary-button" id="pause-map">월드 맵</button></div>`);$('#resume').onclick=()=>{closeModal();engine.resume()};$('#pause-restart').onclick=()=>startGame(engine.level.id,engine.mode,engine.initialTime);$('#pause-map').onclick=()=>{closeModal();engine.stop();worldSelected=engine.level.world;buildWorlds();showScreen('map')}}
+function pauseModal(){if(!engine.active||engine.finished)return;if(pointer)cancelPointer();if(engine.locked){ui.toast('교환 및 연쇄 처리 중');return}engine.pause();modal(`<div class="kicker">PAUSED</div><h2>일시정지</h2><p>퍼즐은 잠시 멈췄습니다.</p><div class="modal-actions"><button class="primary-button" id="resume">▶ 계속 플레이</button><button class="secondary-button" id="pause-restart">↻ 다시 시작</button><button class="secondary-button" id="pause-map">월드 맵</button></div>`);$('#resume').onclick=()=>{closeModal();engine.resume()};$('#pause-restart').onclick=()=>startGame(engine.level.id,engine.mode,engine.initialTime);$('#pause-map').onclick=()=>{closeModal();engine.stop();worldSelected=engine.level.world;buildWorlds();showScreen('map')}}
 function quizModal(challengeResult=null){const q=cases[Math.floor(Math.random()*cases.length)],id=q.id;let answered=false,correctChoice=false;modal(`<div class="kicker">EXAMINER CHALLENGE</div><h2>${escapeHtml(q.title)}</h2><p class="case-status">${escapeHtml(q.reviewStatus)} / ${q.sourceDate}</p><div class="case-data"><b>기술분야</b> ${escapeHtml(q.technicalField)}<p><b>청구항</b> ${escapeHtml(q.claim)}</p><b>자료</b> ${q.priorArt.map(escapeHtml).join(' / ')}</div><p><b>${escapeHtml(q.question)}</b></p><div id="quiz-choices">${q.choices.map((v,i)=>`<button class="answer-button" data-answer="${i}">${String.fromCharCode(65+i)}. ${escapeHtml(v)}</button>`).join('')}</div><div id="quiz-explanation"></div><div class="modal-actions"><button id="quiz-return" class="secondary-button">완료 / 건너뛰기</button></div>`);
  $$('#quiz-choices .answer-button').forEach(b=>b.onclick=()=>{if(answered)return;answered=true;const index=Number(b.dataset.answer),correct=index===q.correctAnswer;correctChoice=correct;b.classList.add(correct?'correct':'wrong');$$('#quiz-choices .answer-button').find(x=>Number(x.dataset.answer)===q.correctAnswer)?.classList.add('correct');$('#quiz-explanation').innerHTML=`<p><b>${correct?'✓ 적절한 판단입니다.':'핵심 근거를 다시 확인하세요.'}</b></p><p>${escapeHtml(q.explanation)}</p><p class="case-status">${escapeHtml(q.legalBasis)}<br>${escapeHtml(q.source)} · 교육용 미검토 사례</p>`;if(correct){save.data.stats.quizzes++;save.data.inventory.scanner=Math.min(9,(save.data.inventory.scanner||0)+1);save.save();audio.effect('win')}else audio.effect('invalid')});$('#quiz-return').onclick=()=>{closeModal();if(challengeResult){const bonus=correctChoice?1500:0;engine.score+=bonus;save.data.scores.challenge=Math.max(engine.score,save.data.scores.challenge||0);save.save();showResult({...challengeResult,score:engine.score,quizBonus:bonus});return}if(engine.finished||!engine.active){worldSelected=engine.level.world;buildWorlds();showScreen('map')}}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -390,31 +438,38 @@ const achievements=[['first','첫 번째 청구항','스토리 스테이지 1개
 function showAchievements(){const root=$('#achievement-list');root.replaceChildren();for(const [id,title,desc,test] of achievements){const done=test();root.append(el('div',{class:`achievement-item ${done?'':'unearned'}`,html:`<div class="achievement-glyph">${done?'★':'◇'}</div><div><b>${escapeHtml(title)}</b><small>${escapeHtml(desc)} · ${done?'달성':'진행 중'}</small></div>`}))}}
 function showSettings(){let s=save.data.settings;$('#sfx-volume').value=s.sfx;$('#bgm-volume').value=s.bgm;$('#reduced-motion').checked=s.reduced;$('#auto-hints').checked=s.autoHints}
 function openFromMenu(name){if(name==='collection')showCollection();if(name==='achievements')showAchievements();if(name==='settings')showSettings();showScreen(name)}
-// Canvas interaction. Pointer direction is based on dominant axis; diagonal slips never trigger two swaps.
+// Live drag preview. Only release commits a move; pointer capture handles release outside canvas.
 const boardCanvas=$('#puzzle-canvas');
-boardCanvas.addEventListener('pointerdown',e=>{if(!engine.canPlay())return;audio.init();const at=renderer.locate(e.clientX,e.clientY);if(!at)return;pointer={x:e.clientX,y:e.clientY,at,id:e.pointerId,previous:renderer.selected};renderer.selected=at;renderer.hovered=at;try{boardCanvas.setPointerCapture(e.pointerId)}catch{};e.preventDefault()});
-boardCanvas.addEventListener('pointerup',async e=>{if(!pointer||pointer.id!==e.pointerId)return;const from=pointer.at,dx=e.clientX-pointer.x,dy=e.clientY-pointer.y,previous=pointer.previous;pointer=null;if(!engine.canPlay())return;e.preventDefault();
- let target=null;if(Math.max(Math.abs(dx),Math.abs(dy))>Math.max(12,boardCanvas.getBoundingClientRect().width/40)&&Math.max(Math.abs(dx),Math.abs(dy))>Math.min(Math.abs(dx),Math.abs(dy))*1.15){target={r:from.r+(Math.abs(dy)>Math.abs(dx)?Math.sign(dy):0),c:from.c+(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):0)}}
- if(engine.itemMode){await engine.useItem(engine.itemMode,from.r,from.c);syncItemMode();return}
- if(target){renderer.selected=null;renderer.hovered=null;const ok=await engine.swap(from,target);if(ok&&navigator.vibrate)try{navigator.vibrate(15)}catch{}return}
- const selected=previous;renderer.hovered=null;
- if(selected&&selected.r===from.r&&selected.c===from.c){renderer.selected=null;return}
- if(selected&&Math.abs(selected.r-from.r)+Math.abs(selected.c-from.c)===1){renderer.selected=null;await engine.swap(selected,from)}else{renderer.selected=from;audio.effect('select')}
+function cancelPointer(animate=false){const old=pointer;pointer=null;const drag=renderer.clearDrag();renderer.hovered=null;if(old){renderer.selected=old.previous||null;try{if(boardCanvas.hasPointerCapture(old.id))boardCanvas.releasePointerCapture(old.id)}catch{}}if(animate&&drag)void engine.returnDrag(drag)}
+function previewPointer(e){const state=dragGesture(pointer,e.clientX,e.clientY,renderer.cellMetrics(),engine.board);if(!engine.itemMode){renderer.setDrag(state.motion);renderer.hovered=state.motion?.b||pointer.at}return state}
+boardCanvas.addEventListener('pointerdown',e=>{if(pointer||!e.isPrimary||e.button!==0||!engine.canPlay())return;const at=renderer.locate(e.clientX,e.clientY);if(!at)return;audio.init();engine.lastInput=performance.now();renderer.hint=null;pointer={x:e.clientX,y:e.clientY,at,id:e.pointerId,previous:renderer.selected,axis:null};renderer.selected=at;renderer.hovered=at;audio.effect('select');try{boardCanvas.setPointerCapture(e.pointerId)}catch{}e.preventDefault()});
+boardCanvas.addEventListener('pointermove',e=>{if(pointer){if(pointer.id!==e.pointerId)return;if(!engine.canPlay()){cancelPointer();return}engine.lastInput=performance.now();previewPointer(e);e.preventDefault()}else if(engine.canPlay()){renderer.hovered=e.pointerType==='mouse'?renderer.locate(e.clientX,e.clientY):null}});
+boardCanvas.addEventListener('pointerup',async e=>{if(!pointer||pointer.id!==e.pointerId)return;if(!engine.canPlay()){cancelPointer();return}e.preventDefault();const state=previewPointer(e),from=pointer.at,previous=pointer.previous;const drag=renderer.clearDrag();pointer=null;renderer.hovered=null;try{if(boardCanvas.hasPointerCapture(e.pointerId))boardCanvas.releasePointerCapture(e.pointerId)}catch{}
+ if(engine.itemMode){await engine.useItem(engine.itemMode,from.r,from.c);renderer.selected=null;syncItemMode();return}
+ if(state.commit&&drag){renderer.selected=null;const ok=await engine.swap(from,drag.b,drag);if(ok&&navigator.vibrate)try{navigator.vibrate(15)}catch{}return}
+ // Short or ambiguous swipes are cancelled; only a real tap selects a cell.
+ if(state.distance>=.12||drag?.progress>=.055){renderer.selected=null;await engine.returnDrag(drag);return}
+ if(previous&&previous.r===from.r&&previous.c===from.c){renderer.selected=null;return}
+ if(previous&&Math.abs(previous.r-from.r)+Math.abs(previous.c-from.c)===1){renderer.selected=null;await engine.swap(previous,from)}else renderer.selected=from;
 });
-boardCanvas.addEventListener('pointermove',e=>{if(!engine.canPlay())return;let at=renderer.locate(e.clientX,e.clientY);if(pointer){const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.max(Math.abs(dx),Math.abs(dy))>12){let target={r:pointer.at.r+(Math.abs(dy)>Math.abs(dx)?Math.sign(dy):0),c:pointer.at.c+(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):0)};renderer.hovered=engine.board.inside(target.r,target.c)?target:pointer.at}}else{renderer.hovered=e.pointerType==='mouse'?at:null}});boardCanvas.addEventListener('pointerleave',()=>{if(!pointer)renderer.hovered=null});
-boardCanvas.addEventListener('pointercancel',()=>{pointer=null;renderer.hovered=null});boardCanvas.addEventListener('contextmenu',e=>e.preventDefault());
+boardCanvas.addEventListener('pointerleave',()=>{if(!pointer)renderer.hovered=null});
+for(const event of ['pointercancel','lostpointercapture'])boardCanvas.addEventListener(event,e=>{if(pointer?.id===e.pointerId)cancelPointer(true)});
+boardCanvas.addEventListener('contextmenu',e=>e.preventDefault());
+window.addEventListener('blur',()=>{if(pointer)cancelPointer(true)});
+window.addEventListener('resize',()=>{if(pointer)cancelPointer(true)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&pointer)cancelPointer(true)});
 // Buttons and state
 $('#start-game').onclick=()=>{buildWorlds();showScreen('map')};$('#continue-game').onclick=()=>startGame(Math.max(1,save.data.lastLevel||1));$('#go-home').onclick=()=>{if(engine.active&&!engine.finished&&$('#app').dataset.currentScreen==='game'){pauseModal();return}engine.stop();closeModal();showScreen('title')};
 $$('[data-screen]').forEach(b=>b.onclick=()=>openFromMenu(b.dataset.screen));$$('.return-home').forEach(b=>b.onclick=()=>showScreen('title'));
 $('#mode-story').onclick=()=>{buildWorlds();showScreen('map')};$$('[data-time]').forEach(b=>b.onclick=()=>startGame(Math.max(1,save.data.lastLevel), 'time', Number(b.dataset.time)));$('#mode-challenge').onclick=()=>startGame(Math.max(1,save.data.lastLevel),'challenge');$('#mode-endless').onclick=()=>startGame(Math.max(1,save.data.lastLevel),'endless');
-$('#game-back').onclick=pauseModal;$('#hint-button').onclick=()=>{if(engine.canPlay()){engine.lastInput=performance.now();const hint=engine.board.findMoves()[0];renderer.hint=hint||null;ui.toast(hint?'◈ 가능한 이동을 표시했습니다':'셔플이 필요합니다')}};
-$('#shuffle-button').onclick=()=>{if(!engine.canPlay())return;const ok=engine.board.shuffle();renderer.setGrid(engine.board.snapshot());engine.lastInput=performance.now();engine.moves=Math.max(engine.mode==='story'?1:0,engine.moves-1);ui.toast(ok?'보드를 섞었습니다!':'가능한 움직임을 복구하지 못했습니다');ui.update(engine);engine.checkFinish()};
-$('#ultimate-button').onclick=()=>engine.ultimate();$('#sound-toggle').onclick=()=>{audio.init();audio.muted=!audio.muted;$('#sound-toggle').textContent=audio.muted?'♩':'♫';if(audio.muted)audio.stopMusic();else if(engine.active)audio.startMusic()};
+$('#game-back').onclick=pauseModal;$('#hint-button').onclick=()=>{if(!pointer&&engine.canPlay()){engine.lastInput=performance.now();const hint=engine.board.findMoves()[0];renderer.hint=hint||null;ui.toast(hint?'◈ 가능한 이동을 표시했습니다':'셔플이 필요합니다')}};
+$('#shuffle-button').onclick=()=>{if(pointer||!engine.canPlay())return;const ok=engine.board.shuffle();renderer.setGrid(engine.board.snapshot());engine.lastInput=performance.now();engine.moves=Math.max(engine.mode==='story'?1:0,engine.moves-1);ui.toast(ok?'보드를 섞었습니다!':'가능한 움직임을 복구하지 못했습니다');ui.update(engine);engine.checkFinish()};
+$('#ultimate-button').onclick=()=>{if(!pointer)engine.ultimate()};$('#sound-toggle').onclick=()=>{audio.init();audio.muted=!audio.muted;$('#sound-toggle').textContent=audio.muted?'♩':'♫';if(audio.muted)audio.stopMusic();else if(engine.active)audio.startMusic()};
 $('#sfx-volume').oninput=e=>{save.data.settings.sfx=+e.target.value;audio.sfx=save.data.settings.sfx/100;save.save()};$('#bgm-volume').oninput=e=>{save.data.settings.bgm=+e.target.value;audio.bgm=save.data.settings.bgm/100;save.save()};$('#reduced-motion').onchange=e=>{save.data.settings.reduced=e.target.checked;renderer.reduced=e.target.checked;save.save()};$('#auto-hints').onchange=e=>{save.data.settings.autoHints=e.target.checked;save.save()};
 $('#export-save').onclick=()=>{let blob=new Blob([save.export()],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Claim_Match_Save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('#import-save').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{save.import(await file.text());alert('저장 데이터를 불러왔습니다.');syncHeader()}catch(err){alert(err.message)}e.target.value=''};
-document.addEventListener('keydown',e=>{if($('#app').dataset.currentScreen==='game'&&engine.canPlay()&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const delta={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}[e.key];const here=renderer.selected||{r:Math.floor(engine.board.rows/2),c:Math.floor(engine.board.cols/2)};const target={r:here.r+delta[0],c:here.c+delta[1]};if(engine.board.inside(target.r,target.c)){renderer.selected=null;engine.swap(here,target)}return;}if(e.key==='Escape'&&$('#app').dataset.currentScreen==='game'){if($('#modal-layer').hidden)pauseModal();else if(engine.paused){closeModal();engine.resume()}}});
-let lastAnimation=0;function loop(t){if(t-lastAnimation>400){engine.updateIdle(t);lastAnimation=t}requestAnimationFrame(loop)}
+document.addEventListener('keydown',e=>{if($('#app').dataset.currentScreen==='game'&&!pointer&&engine.canPlay()&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const delta={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}[e.key];const here=renderer.selected||{r:Math.floor(engine.board.rows/2),c:Math.floor(engine.board.cols/2)};const target={r:here.r+delta[0],c:here.c+delta[1]};if(engine.board.inside(target.r,target.c)){renderer.selected=null;engine.swap(here,target)}return;}if(e.key==='Escape'&&$('#app').dataset.currentScreen==='game'){if($('#modal-layer').hidden)pauseModal();else if(engine.paused){closeModal();engine.resume()}}});
+let lastAnimation=0;function loop(t){if(t-lastAnimation>400){if(!pointer)engine.updateIdle(t);lastAnimation=t}requestAnimationFrame(loop)}
 async function init(){let hero=$('#fighter-hero'),boss=$('#fighter-boss'),h=el('canvas',{id:'fighter-hero','aria-label':'플레이어 애니메이션'}),b=el('canvas',{id:'fighter-boss','aria-label':'보스 애니메이션'});hero.replaceWith(h);boss.replaceWith(b);renderer.bindFighters(h,b,()=>({hero:save.data.chosen,boss:engine.level?.bossId||'slime'}));
  audio.sfx=save.data.settings.sfx/100;audio.bgm=save.data.settings.bgm/100;renderer.reduced=save.data.settings.reduced;$('#sound-toggle').textContent='♫';
  $('#loading-label').textContent='고화질 WebP 스프라이트를 불러오는 중…';try{await assets.load()}catch(e){console.error('asset loading error',e)}

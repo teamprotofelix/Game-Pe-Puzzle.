@@ -2,8 +2,8 @@
 from pathlib import Path
 import re
 R=Path(__file__).resolve().parents[1]
-modules=['js/puzzle/Board.js','data/levels.js','data/patent-cases.js','js/systems/SaveSystem.js','js/engine/AssetManager.js','js/engine/AudioManager.js','js/engine/Renderer.js','js/engine/GameEngine.js','js/main.js']
-code=['/* Claim Match v2 offline classic bundle: compiled from project source modules. */','(function(){','"use strict";']
+modules=['js/puzzle/Board.js','data/levels.js','data/patent-cases.js','js/systems/SaveSystem.js','js/engine/AssetManager.js','js/engine/AudioManager.js','js/engine/Renderer.js','js/engine/GameEngine.js','js/engine/DragGesture.js','js/main.js']
+code=['/* Claim Match v3 offline classic bundle: compiled from project source modules. */','(function(){','"use strict";']
 for file in modules:
  s=(R/file).read_text(encoding='utf-8')
  s=re.sub(r'^import\s+.*?\s+from\s+[\'"].*?[\'"],?;?\s*$', '', s, flags=re.M)
